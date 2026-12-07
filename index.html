@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geovisor microcuenca Talgua</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+  html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+  #map { position: absolute; inset: 0; }
+  #panel { position: absolute; top: 10px; left: 10px; background: #fff; padding: 10px 14px; border-radius: 6px; box-shadow: 0 1px 6px rgba(0,0,0,.3); font-size: 14px; z-index: 2; }
+  #panel h1 { font-size: 15px; margin: 0 0 8px; }
+  #panel label { display: block; margin: 4px 0; cursor: pointer; }
+  #estado { margin-top: 8px; font-size: 12px; color: #a00; }
+  .popup-tabla td { padding: 1px 6px 1px 0; font-size: 12px; vertical-align: top; }
+  .popup-tabla td:first-child { font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <h1>Microcuenca Talgua</h1>
+  <label><input type="checkbox" data-capa="microcuenca_talgua" checked> Microcuenca</label>
+  <label><input type="checkbox" data-capa="drenaje_microcuenca" checked> Red de drenaje</label>
+  <label><input type="checkbox" data-capa="red_vial" checked> Red vial (zoom 9 o mayor)</label>
+  <div id="estado"></div>
+</div>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+const SUPABASE_URL = 'https://obbwfamihpxdtgxgfear.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9iYndmYW1paHB4ZHRneGdmZWFyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTk0MjQ4MTksImV4cCI6MjA3NTAwMDgxOX0.zak81Mv6ZojgCMPWEeZP8HqCXrw86hdlXp3ZFS7zVC0';
+
+const estado = document.getElementById('estado');
+
+async function rpc(fn, body, signal) {
+  const r = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal
+  });
+  if (!r.ok) throw new Error('RPC ' + fn + ' respondio ' + r.status);
+  return r.json();
+}
+
+maplibregl.addProtocol('supabase', async (params, abort) => {
+  const m = params.url.match(/^supabase:\/\/([^/]+)\/(\d+)\/(\d+)\/(\d+)$/);
+  if (!m) throw new Error('URL de tesela no valida');
+  try {
+    const b64 = await rpc('mvt_capa', { capa: m[1], z: +m[2], x: +m[3], y: +m[4] }, abort.signal);
+    const bin = atob(b64 || '');
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return { data: bytes.buffer };
+  } catch (e) {
+    if (e.name !== 'AbortError') estado.textContent = 'Error al cargar teselas: ' + e.message;
+    throw e;
+  }
+});
+
+const map = new maplibregl.Map({
+  container: 'map',
+  center: [-86, 14.5],
+  zoom: 5,
+  style: {
+    version: 8,
+    sources: {
+      osm: { type: 'raster', tileSize: 256, maxzoom: 19, attribution: '&copy; colaboradores de OpenStreetMap',
+             tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'] },
+      microcuenca_talgua: { type: 'vector', tiles: ['supabase://microcuenca_talgua/{z}/{x}/{y}'], minzoom: 0, maxzoom: 14 },
+      drenaje_microcuenca: { type: 'vector', tiles: ['supabase://drenaje_microcuenca/{z}/{x}/{y}'], minzoom: 0, maxzoom: 14 },
+      red_vial: { type: 'vector', tiles: ['supabase://red_vial/{z}/{x}/{y}'], minzoom: 9, maxzoom: 14 }
+    },
+    layers: [
+      { id: 'osm', type: 'raster', source: 'osm' },
+      { id: 'microcuenca-relleno', type: 'fill', source: 'microcuenca_talgua', 'source-layer': 'microcuenca_talgua',
+        paint: { 'fill-color': '#2e7d32', 'fill-opacity': 0.2 } },
+      { id: 'microcuenca-borde', type: 'line', source: 'microcuenca_talgua', 'source-layer': 'microcuenca_talgua',
+        paint: { 'line-color': '#1b5e20', 'line-width': 2 } },
+      { id: 'red_vial', type: 'line', source: 'red_vial', 'source-layer': 'red_vial', minzoom: 9,
+        paint: { 'line-color': '#e65100', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 16, 2.5] } },
+      { id: 'drenaje', type: 'line', source: 'drenaje_microcuenca', 'source-layer': 'drenaje_microcuenca',
+        paint: { 'line-color': '#0277bd', 'line-width': ['interpolate', ['linear'], ['coalesce', ['get', 'orden'], 1], 1, 1, 6, 3.5] } }
+    ]
+  }
+});
+map.addControl(new maplibregl.NavigationControl(), 'top-right');
+map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+
+const capas = {
+  microcuenca_talgua: ['microcuenca-relleno', 'microcuenca-borde'],
+  drenaje_microcuenca: ['drenaje'],
+  red_vial: ['red_vial']
+};
+document.querySelectorAll('#panel input[data-capa]').forEach((cb) => {
+  cb.addEventListener('change', () => {
+    capas[cb.dataset.capa].forEach((id) => map.setLayoutProperty(id, 'visibility', cb.checked ? 'visible' : 'none'));
+  });
+});
+
+map.on('load', async () => {
+  try {
+    const e = await rpc('capas_extent', {});
+    if (e && e.xmin != null) map.fitBounds([[e.xmin, e.ymin], [e.xmax, e.ymax]], { padding: 40, duration: 0 });
+  } catch (err) {
+    estado.textContent = 'No se pudo obtener la extension: ' + err.message;
+  }
+});
+
+map.on('click', (ev) => {
+  const f = map.queryRenderedFeatures(ev.point, { layers: ['drenaje', 'red_vial', 'microcuenca-relleno'] })[0];
+  if (!f) return;
+  const tabla = document.createElement('table');
+  tabla.className = 'popup-tabla';
+  Object.entries(f.properties).forEach(([k, v]) => {
+    const tr = tabla.insertRow();
+    tr.insertCell().textContent = k;
+    tr.insertCell().textContent = v;
+  });
+  new maplibregl.Popup().setLngLat(ev.lngLat).setDOMContent(tabla).addTo(map);
+});
+map.on('mouseenter', 'drenaje', () => (map.getCanvas().style.cursor = 'pointer'));
+map.on('mouseleave', 'drenaje', () => (map.getCanvas().style.cursor = ''));
+</script>
+</body>
+</html>
