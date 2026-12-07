@@ -1,0 +1,24 @@
+name: Comprobar Supabase del geovisor
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdWJhc3luIiwicm9sZSI6ImFub24ifQ.invalid'
+    steps:
+      - name: Consultar la extensión publicada
+        env:
+          SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9iYndmYW1paHB4ZHRneGdmZWFyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTk0MjQ4MTksImV4cCI6MjA3NTAwMDgxOX0.zak81Mv6ZojgCMPWEeZP8HqCXrw86hdlXp3ZFS7zVC0'
+        run: |
+          set -o pipefail
+          curl --fail --silent --show-error --max-time 25 \
+            'https://obbwfamihpxdtgxgfear.supabase.co/rest/v1/rpc/capas_extent' \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H 'Content-Type: application/json' --data '{}' \
+          | jq -e '(.xmin | type == "number") and (.ymin | type == "number") and (.xmax > .xmin) and (.ymax > .ymin)' >/dev/null
